@@ -7,6 +7,10 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
@@ -18,6 +22,7 @@ import org.springframework.ai.agent.AgentRun;
 import org.springframework.ai.agent.RunEvent;
 import org.springframework.ai.agent.RunIdentification;
 import org.springframework.stereotype.Service;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import org.springframework.util.StringUtils;
 
 /**
@@ -36,6 +41,7 @@ public class RunExecutionService implements AutoCloseable {
     private final Agent<String, String> agent;
     private final RunEventJournal journal;
     private final ExecutorService consumers;
+    private final ScheduledExecutorService eventStreams = java.util.concurrent.Executors.newScheduledThreadPool(2);
     private final Map<String, MutableRun> runs = new ConcurrentHashMap<>();
 
     public RunExecutionService(
@@ -79,6 +85,50 @@ public class RunExecutionService implements AutoCloseable {
             throw new RunNotFoundException(runId);
         }
         return snapshot(state);
+    }
+
+    public SseEmitter stream(String runId, long afterSequence) {
+        MutableRun state = this.runs.get(runId);
+        if (state == null) {
+            throw new RunNotFoundException(runId);
+        }
+        SseEmitter emitter = new SseEmitter(0L);
+        AtomicLong cursor = new AtomicLong(Math.max(0, afterSequence));
+        AtomicReference<ScheduledFuture<?>> taskRef = new AtomicReference<>();
+        Runnable cleanup = () -> {
+            ScheduledFuture<?> task = taskRef.get();
+            if (task != null) {
+                task.cancel(false);
+            }
+        };
+        emitter.onCompletion(cleanup);
+        emitter.onTimeout(cleanup);
+        emitter.onError(ignored -> cleanup.run());
+        ScheduledFuture<?> task = this.eventStreams.scheduleWithFixedDelay(() -> {
+            try {
+                List<RunEventView> pending = this.journal.findByRunIdAfter(runId, cursor.get());
+                for (RunEventView event : pending) {
+                    emitter.send(SseEmitter.event()
+                            .id(Long.toString(event.sequence()))
+                            .data(event));
+                    cursor.set(event.sequence());
+                }
+                if (isTerminal(state.status) && this.journal.findByRunIdAfter(runId, cursor.get()).isEmpty()) {
+                    emitter.complete();
+                    cleanup.run();
+                }
+            }
+            catch (Exception exception) {
+                emitter.completeWithError(exception);
+                cleanup.run();
+            }
+        }, 50, 250, TimeUnit.MILLISECONDS);
+        taskRef.set(task);
+        return emitter;
+    }
+
+    private boolean isTerminal(String status) {
+        return "COMPLETED".equals(status) || "FAILED".equals(status) || "INTERRUPTED".equals(status);
     }
 
     private void consume(String input, RunIdentification identification, MutableRun state) {
@@ -155,6 +205,7 @@ public class RunExecutionService implements AutoCloseable {
     @Override
     public void close() {
         this.consumers.shutdownNow();
+        this.eventStreams.shutdownNow();
     }
 
     private static final class MutableRun {

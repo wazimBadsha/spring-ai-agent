@@ -34,26 +34,35 @@ export default function App() {
 
   useEffect(() => {
     if (!activeRun || ["COMPLETED", "FAILED", "INTERRUPTED"].includes(activeRun.status)) return;
-    let cancelled = false;
-    const poll = async () => {
+    const stream = new EventSource(`/api/runs/${activeRun.runId}/events`);
+    stream.onmessage = (message) => {
       try {
-        const response = await fetch(`/api/runs/${activeRun.runId}`);
-        if (!response.ok) throw new Error("Unable to refresh run state");
-        const snapshot = (await response.json()) as RunSnapshot;
-        if (!cancelled) {
-          setActiveRun(snapshot);
-          setHistory((items) => [snapshot, ...items.filter((item) => item.runId !== snapshot.runId)].slice(0, 8));
+        const incoming = JSON.parse(message.data) as RunEvent;
+        setActiveRun((current) => {
+          if (!current || current.runId !== incoming.runId) return current;
+          if (current.events.some((item) => item.eventId === incoming.eventId)) return current;
+          return { ...current, events: [...current.events, incoming] };
+        });
+        if (["RunCompletedEvent", "RunFailedEvent", "RunInterruptedEvent"].includes(incoming.type)) {
+          void fetch(`/api/runs/${activeRun.runId}`)
+            .then((response) => {
+              if (!response.ok) throw new Error("Unable to load final run state");
+              return response.json() as Promise<RunSnapshot>;
+            })
+            .then((snapshot) => {
+              setActiveRun(snapshot);
+              setHistory((items) => [snapshot, ...items.filter((item) => item.runId !== snapshot.runId)].slice(0, 8));
+            })
+            .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "Unable to load final run state"));
         }
-      } catch (cause) {
-        if (!cancelled) setError(cause instanceof Error ? cause.message : "Run refresh failed");
+      } catch {
+        setError("Received an invalid execution event");
       }
     };
-    void poll();
-    const timer = window.setInterval(() => void poll(), 1200);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
+    stream.onerror = () => {
+      // EventSource reconnects automatically and sends Last-Event-ID for replay.
     };
+    return () => stream.close();
   }, [activeRun?.runId, activeRun?.status]);
 
   const latestEvents = useMemo(() => activeRun?.events ?? [], [activeRun]);

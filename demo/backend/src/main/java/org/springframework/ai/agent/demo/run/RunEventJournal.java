@@ -35,6 +35,12 @@ public class RunEventJournal {
     }
 
     public List<RunEventView> findByRunId(String runId) {
-        return this.events.stream().filter(event -> event.runId().equals(runId)).toList();
+        return findByRunIdAfter(runId, 0);
+    }
+
+    public List<RunEventView> findByRunIdAfter(String runId, long sequence) {
+        return this.events.stream()
+                .filter(event -> event.runId().equals(runId) && event.sequence() > sequence)
+                .toList();
     }
 }
