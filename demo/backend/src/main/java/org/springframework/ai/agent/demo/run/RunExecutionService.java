@@ -3,11 +3,15 @@ package org.springframework.ai.agent.demo.run;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 import io.spring.streamsource.Source;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.ai.agent.Agent;
 import org.springframework.ai.agent.AgentEvent;
 import org.springframework.ai.agent.AgentRun;
@@ -20,30 +24,53 @@ import org.springframework.util.StringUtils;
  * Bridges the framework's single-consumer AgentRun event stream into a safe,
  * application-owned event journal. Raw model and tool payloads are deliberately
  * not serialized or sent to browsers.
+ *
+ * <p>The registry and journal are process-local scaffolding. Replace them with
+ * transactional persistence before enabling multiple application instances.
  */
 @Service
 public class RunExecutionService implements AutoCloseable {
 
+    private static final int MAX_OUTPUT_LENGTH = 20_000;
+
     private final Agent<String, String> agent;
     private final RunEventJournal journal;
-    private final ExecutorService consumers = Executors.newCachedThreadPool();
+    private final ExecutorService consumers;
     private final Map<String, MutableRun> runs = new ConcurrentHashMap<>();
 
-    public RunExecutionService(Agent<String, String> agent, RunEventJournal journal) {
+    public RunExecutionService(
+            Agent<String, String> agent,
+            RunEventJournal journal,
+            @Value("${demo.execution.max-concurrent-runs:8}") int maxConcurrentRuns) {
         this.agent = agent;
         this.journal = journal;
+        int concurrency = Math.max(1, maxConcurrentRuns);
+        this.consumers = new ThreadPoolExecutor(
+                concurrency,
+                concurrency,
+                0L,
+                TimeUnit.MILLISECONDS,
+                new ArrayBlockingQueue<>(concurrency * 8),
+                new ThreadPoolExecutor.AbortPolicy());
     }
 
     public StartRunResponse start(StartRunRequest request) {
+        String input = request.message().trim();
         String sessionId = StringUtils.hasText(request.sessionId())
                 ? request.sessionId().trim()
                 : RunIdentification.random().sessionId();
         RunIdentification identification = RunIdentification.forSession(sessionId);
-        MutableRun state = new MutableRun(sessionId, identification.runId(), Instant.now());
+        MutableRun state = new MutableRun(sessionId, identification.runId(), input, Instant.now());
         this.runs.put(identification.runId(), state);
         append(state, "run.accepted", "", "Agent run accepted");
-        this.consumers.submit(() -> consume(request.message().trim(), identification, state));
-        return new StartRunResponse(sessionId, identification.runId(), state.status);
+        try {
+            this.consumers.execute(() -> consume(input, identification, state));
+        }
+        catch (RejectedExecutionException exception) {
+            this.runs.remove(identification.runId(), state);
+            throw new RunCapacityExceededException();
+        }
+        return new StartRunResponse(sessionId, identification.runId(), state.status, input);
     }
 
     public RunSnapshot get(String runId) {
@@ -61,8 +88,7 @@ public class RunExecutionService implements AutoCloseable {
         try (AgentRun<String> run = this.agent.run(input, identification)) {
             Source<AgentEvent> events = run.events();
             while (events.receiveNext()) {
-                AgentEvent event = events.next();
-                project(event, state);
+                project(events.next(), state);
             }
             if ("RUNNING".equals(state.status)) {
                 state.status = "COMPLETED";
@@ -85,18 +111,23 @@ public class RunExecutionService implements AutoCloseable {
         if (event instanceof RunEvent.RunStartedEvent) {
             summary = "Agent run started";
         }
-        else if (event instanceof RunEvent.RunCompletedEvent) {
+        else if (event instanceof RunEvent.RunCompletedEvent completed) {
             summary = "Agent run completed";
+            Object output = completed.output();
+            if (output != null) {
+                String text = String.valueOf(output);
+                state.output = text.length() > MAX_OUTPUT_LENGTH
+                        ? text.substring(0, MAX_OUTPUT_LENGTH) + "
+[Output truncated]"
+                        : text;
+            }
         }
         else if (event instanceof RunEvent.RunInterruptedEvent) {
             summary = "Agent requires human interaction";
         }
-        else if (event instanceof RunEvent.RunFailedEvent) {
+        else if (event instanceof RunEvent.RunFailedEvent failed) {
             summary = "Agent run failed";
-        }
-        if (event instanceof RunEvent.RunCompletedEvent completed) {
-            Object output = completed.output();
-            state.output = output == null ? null : String.valueOf(output);
+            state.failureCode = failed.error().getClass().getSimpleName();
         }
         append(state, type, event.path(), summary);
         if (event instanceof RunEvent.RunInterruptedEvent) {
@@ -105,9 +136,8 @@ public class RunExecutionService implements AutoCloseable {
         else if (event instanceof RunEvent.RunCompletedEvent) {
             state.status = "COMPLETED";
         }
-        else if (event instanceof RunEvent.RunFailedEvent failed) {
+        else if (event instanceof RunEvent.RunFailedEvent) {
             state.status = "FAILED";
-            state.failureCode = failed.error().getClass().getSimpleName();
         }
         state.updatedAt = Instant.now();
     }
@@ -119,7 +149,7 @@ public class RunExecutionService implements AutoCloseable {
     private RunSnapshot snapshot(MutableRun state) {
         List<RunEventView> events = this.journal.findByRunId(state.runId);
         return new RunSnapshot(state.sessionId, state.runId, state.status,
-                state.startedAt, state.updatedAt, events, state.output, state.failureCode);
+                state.startedAt, state.updatedAt, events, state.input, state.output, state.failureCode);
     }
 
     @Override
@@ -130,15 +160,17 @@ public class RunExecutionService implements AutoCloseable {
     private static final class MutableRun {
         private final String sessionId;
         private final String runId;
+        private final String input;
         private final Instant startedAt;
         private volatile Instant updatedAt;
         private volatile String status = "ACCEPTED";
         private volatile String output;
         private volatile String failureCode;
 
-        private MutableRun(String sessionId, String runId, Instant startedAt) {
+        private MutableRun(String sessionId, String runId, String input, Instant startedAt) {
             this.sessionId = sessionId;
             this.runId = runId;
+            this.input = input;
             this.startedAt = startedAt;
             this.updatedAt = startedAt;
         }

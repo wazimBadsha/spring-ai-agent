@@ -10,6 +10,7 @@ public record RunSnapshot(
         Instant startedAt,
         Instant updatedAt,
         List<RunEventView> events,
+        String input,
         String output,
         String failureCode) {
 }

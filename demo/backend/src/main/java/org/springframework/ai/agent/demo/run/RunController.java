@@ -23,7 +23,13 @@ public class RunController {
 
     @PostMapping
     public StartRunResponse start(@Valid @RequestBody StartRunRequest request) {
-        return this.runs.start(request);
+        try {
+            return this.runs.start(request);
+        }
+        catch (RunCapacityExceededException exception) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "Agent execution capacity is currently full");
+        }
     }
 
     @GetMapping("/{runId}")

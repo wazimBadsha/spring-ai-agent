@@ -16,6 +16,8 @@ export type RunSnapshot = {
   startedAt: string;
   updatedAt: string;
   events: RunEvent[];
+  input: string;
+  output?: string;
   failureCode?: string;
 };
 
@@ -23,4 +25,5 @@ export type StartRunResponse = {
   sessionId: string;
   runId: string;
   status: string;
+  input: string;
 };
