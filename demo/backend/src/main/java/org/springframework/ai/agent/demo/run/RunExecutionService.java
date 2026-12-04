@@ -179,7 +179,6 @@ public class RunExecutionService implements AutoCloseable {
             summary = "Agent run failed";
             state.failureCode = failed.error().getClass().getSimpleName();
         }
-        append(state, type, event.path(), summary);
         if (event instanceof RunEvent.RunInterruptedEvent) {
             state.status = "INTERRUPTED";
         }
@@ -190,6 +189,7 @@ public class RunExecutionService implements AutoCloseable {
             state.status = "FAILED";
         }
         state.updatedAt = Instant.now();
+        append(state, type, event.path(), summary);
     }
 
     private void append(MutableRun state, String type, String path, String summary) {

@@ -4,7 +4,7 @@ import {
   Command, FileText, Gauge, History, Layers3, LoaderCircle, PanelRight,
   Plus, Send, ShieldCheck, Sparkles, Wrench, XCircle
 } from "lucide-react";
-import type { RunSnapshot, StartRunResponse } from "./types";
+import type { RunEvent, RunSnapshot, StartRunResponse } from "./types";
 
 const navItems = [
   { label: "Agent workspace", icon: Command, active: true },
