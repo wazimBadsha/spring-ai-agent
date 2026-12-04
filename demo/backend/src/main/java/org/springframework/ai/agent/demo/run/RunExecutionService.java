@@ -167,8 +167,7 @@ public class RunExecutionService implements AutoCloseable {
             if (output != null) {
                 String text = String.valueOf(output);
                 state.output = text.length() > MAX_OUTPUT_LENGTH
-                        ? text.substring(0, MAX_OUTPUT_LENGTH) + "
-[Output truncated]"
+                        ? text.substring(0, MAX_OUTPUT_LENGTH) + "\n[Output truncated]"
                         : text;
             }
         }
