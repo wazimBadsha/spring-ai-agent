@@ -94,6 +94,10 @@ public class RunExecutionService implements AutoCloseable {
         else if (event instanceof RunEvent.RunFailedEvent) {
             summary = "Agent run failed";
         }
+        if (event instanceof RunEvent.RunCompletedEvent completed) {
+            Object output = completed.output();
+            state.output = output == null ? null : String.valueOf(output);
+        }
         append(state, type, event.path(), summary);
         if (event instanceof RunEvent.RunInterruptedEvent) {
             state.status = "INTERRUPTED";
@@ -115,7 +119,7 @@ public class RunExecutionService implements AutoCloseable {
     private RunSnapshot snapshot(MutableRun state) {
         List<RunEventView> events = this.journal.findByRunId(state.runId);
         return new RunSnapshot(state.sessionId, state.runId, state.status,
-                state.startedAt, state.updatedAt, events, state.failureCode);
+                state.startedAt, state.updatedAt, events, state.output, state.failureCode);
     }
 
     @Override
@@ -129,6 +133,7 @@ public class RunExecutionService implements AutoCloseable {
         private final Instant startedAt;
         private volatile Instant updatedAt;
         private volatile String status = "ACCEPTED";
+        private volatile String output;
         private volatile String failureCode;
 
         private MutableRun(String sessionId, String runId, Instant startedAt) {

@@ -3,6 +3,7 @@ package org.springframework.ai.agent.demo.run;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -16,14 +17,15 @@ import org.springframework.stereotype.Component;
 public class RunEventJournal {
 
     private final CopyOnWriteArrayList<RunEventView> events = new CopyOnWriteArrayList<>();
-    private final AtomicLong sequence = new AtomicLong();
+    private final ConcurrentHashMap<String, AtomicLong> sequences = new ConcurrentHashMap<>();
 
     public RunEventView append(String sessionId, String runId, String type, String path, String summary) {
+        long sequence = this.sequences.computeIfAbsent(runId, ignored -> new AtomicLong()).incrementAndGet();
         RunEventView event = new RunEventView(
                 UUID.randomUUID().toString(),
                 sessionId,
                 runId,
-                this.sequence.incrementAndGet(),
+                sequence,
                 Instant.now(),
                 type,
                 path == null ? "" : path,

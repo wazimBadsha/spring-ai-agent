@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 import {
-  Activity, ArrowUpRight, Bot, CheckCircle2, CircleDot, Clock3,
+  Activity, ArrowUpRight, Bot, CircleDot, Clock3,
   Command, FileText, Gauge, History, Layers3, LoaderCircle, PanelRight,
   Plus, Send, ShieldCheck, Sparkles, Wrench, XCircle
 } from "lucide-react";
@@ -76,6 +76,8 @@ export default function App() {
       setActiveRun({
         ...started,
         status: "ACCEPTED",
+        output: undefined,
+        failureCode: undefined,
         startedAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
         events: []
@@ -113,7 +115,7 @@ export default function App() {
 
             <div className="conversation-heading"><div><h2>Conversation</h2><span>{activeRun ? `Session ${activeRun.sessionId.slice(0, 8)}…` : "Start a new agent run"}</span></div><span className="live-label"><i /> LIVE WORKSPACE</span></div>
             <div className="conversation-body">
-              {!activeRun ? <div className="empty-state"><div className="empty-illustration"><Sparkles size={26} /></div><h3>What would you like the agent to do?</h3><p>Submit a task to start a real Spring AI Agent execution. The run timeline will appear here as events arrive.</p><div className="suggestions"><button onClick={() => setPrompt("Explain the architecture of this application and identify its main components.")}>Explore an application architecture <ArrowUpRight size={14} /></button><button onClick={() => setPrompt("Create a concise operational summary for a software delivery team.")}>Prepare an operational summary <ArrowUpRight size={14} /></button></div></div> : <div className="run-conversation"><div className="message user-message"><div className="message-avatar">You</div><div><span className="message-label">YOUR TASK</span><p>Agent run {activeRun.runId.slice(0, 8)}</p></div></div><div className="message agent-message"><div className="message-avatar"><Bot size={17} /></div><div><span className="message-label">AGENT EXECUTION</span><p>{activeRun.status === "COMPLETED" ? "The agent execution completed. Inspect the execution timeline for the framework events." : activeRun.status === "FAILED" ? "The agent execution failed. Review the run status and backend logs for diagnostics." : activeRun.status === "INTERRUPTED" ? "The agent requested a human interaction. Approval and typed resume handling are the next integration stage." : "The agent is processing your request. Execution events are being collected from the framework stream."}</p><span className={`status-pill ${statusTone(activeRun.status)}`}>{activeRun.status}</span></div></div></div>}
+              {!activeRun ? <div className="empty-state"><div className="empty-illustration"><Sparkles size={26} /></div><h3>What would you like the agent to do?</h3><p>Submit a task to start a real Spring AI Agent execution. The run timeline will appear here as events arrive.</p><div className="suggestions"><button onClick={() => setPrompt("Explain the architecture of this application and identify its main components.")}>Explore an application architecture <ArrowUpRight size={14} /></button><button onClick={() => setPrompt("Create a concise operational summary for a software delivery team.")}>Prepare an operational summary <ArrowUpRight size={14} /></button></div></div> : <div className="run-conversation"><div className="message user-message"><div className="message-avatar">You</div><div><span className="message-label">YOUR TASK</span><p>Agent run {activeRun.runId.slice(0, 8)}</p></div></div><div className="message agent-message"><div className="message-avatar"><Bot size={17} /></div><div><span className="message-label">AGENT EXECUTION</span><p>{activeRun.status === "COMPLETED" ? (activeRun.output || "The agent execution completed without a text output.") : activeRun.status === "FAILED" ? "The agent execution failed. Review the run status and backend logs for diagnostics." : activeRun.status === "INTERRUPTED" ? "The agent requested a human interaction. Approval and typed resume handling are the next integration stage." : "The agent is processing your request. Execution events are being collected from the framework stream."}</p><span className={`status-pill ${statusTone(activeRun.status)}`}>{activeRun.status}</span></div></div></div>}
               {error && <div className="error-banner"><XCircle size={16} />{error}</div>}
             </div>
             <form className="composer" onSubmit={submitRun}><textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Describe the task you want the agent to perform…" rows={2} /><div className="composer-footer"><span><ShieldCheck size={14} /> Runs are executed by the configured backend agent</span><button type="submit" disabled={!prompt.trim() || submitting}>{submitting ? <LoaderCircle className="spin" size={16} /> : <Send size={16} />} Run agent</button></div></form>
