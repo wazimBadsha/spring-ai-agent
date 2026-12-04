@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useState } from "react";
 import {
   Activity, ArrowUpRight, Bot, CheckCircle2, CircleDot, Clock3,
   Command, FileText, Gauge, History, Layers3, LoaderCircle, PanelRight,
@@ -58,7 +58,7 @@ export default function App() {
 
   const latestEvents = useMemo(() => activeRun?.events ?? [], [activeRun]);
 
-  async function submitRun(event: React.FormEvent<HTMLFormElement>) {
+  async function submitRun(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const message = prompt.trim();
     if (!message || submitting) return;

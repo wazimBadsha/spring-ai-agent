@@ -1,0 +1,26 @@
+spring:
+  application:
+    name: spring-ai-agent-enterprise-demo
+  ai:
+    openai:
+      api-key: ${OPENAI_API_KEY:}
+      chat:
+        options:
+          model: ${OPENAI_MODEL:gpt-4.1-mini}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+server:
+  shutdown: graceful
+
+demo:
+  execution:
+    max-concurrent-runs: ${DEMO_MAX_CONCURRENT_RUNS:8}
