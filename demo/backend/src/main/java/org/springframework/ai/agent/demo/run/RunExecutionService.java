@@ -261,7 +261,8 @@ public class RunExecutionService implements AutoCloseable {
         if (name == null) {
             return "unknown";
         }
-        return name.replaceAll("[^A-Za-z0-9_.-]", "").substring(0, Math.min(name.length(), 80));
+        String sanitized = name.replaceAll("[^A-Za-z0-9_.-]", "");
+        return sanitized.substring(0, Math.min(sanitized.length(), 80));
     }
 
     private void append(MutableRun state, String type, String path, String summary) {

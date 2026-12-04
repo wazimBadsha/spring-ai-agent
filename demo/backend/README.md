@@ -6,6 +6,7 @@ This is an independent Spring Boot application. It intentionally does not join t
 
 - Builds a real ModelGraphAgent from the fork's graph APIs and configured Spring AI ChatModel.
 - Uses ToolCallLoop and a read-only sample service-status tool.
+- Enables SessionFeature with an in-memory SessionService so repeated runs in one session share conversation history.
 - Accepts a run through POST /api/runs and returns session ID, run ID and submitted input.
 - Consumes the framework's single AgentRun.events() stream on a bounded worker pool.
 - Projects safe lifecycle metadata, completed output and a typed approval request into an application-owned run journal.
@@ -20,7 +21,7 @@ This is an independent Spring Boot application. It intentionally does not join t
 
 ## Explicit limitations
 
-The run registry, pending approval projection, operation ledger and event journal are process-local. They are lost on restart and are not shared across application instances. File checkpoints survive a process restart, but the application does not yet persist the pending approval record or run-to-session projection needed to safely resume through the API after restart. Authentication, workspace authorization, durable run/event/approval storage, skills, knowledge retrieval, A2A configuration and OpenTelemetry export are not yet implemented. Do not expose this development endpoint publicly.
+The session repository, run registry, pending approval projection, operation ledger and event journal are process-local. They are lost on restart and are not shared across application instances. File checkpoints survive a process restart, but the application does not yet persist the pending approval record or run-to-session projection needed to safely resume through the API after restart. Authentication, workspace authorization, durable run/event/approval storage, skills, knowledge retrieval, A2A configuration and OpenTelemetry export are not yet implemented. Do not expose this development endpoint publicly.
 
 ## Local build
 

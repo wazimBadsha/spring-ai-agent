@@ -10,6 +10,7 @@ The Operational Command Center includes:
 - Agent task submission and conversation context
 - Execution status and a replayable in-process event timeline
 - Typed human approval and rejection controls
+- SessionFeature-backed conversation continuity within the running process
 - Run history and completed agent output
 - Runtime context for agent configuration and the read-only sample tool
 - Responsive layout and a static-asset PWA shell
