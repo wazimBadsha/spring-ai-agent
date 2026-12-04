@@ -1,0 +1,10 @@
+{
+  "name": "Spring AI Agent Enterprise Operations",
+  "short_name": "Agent Ops",
+  "description": "Applied enterprise operations demonstration of Spring AI Agent.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f5f7fb",
+  "theme_color": "#f5f7fb",
+  "icons": []
+}
