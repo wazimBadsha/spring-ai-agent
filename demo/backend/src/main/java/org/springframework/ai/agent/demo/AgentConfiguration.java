@@ -6,6 +6,10 @@ import java.util.UUID;
 import org.springframework.ai.agent.Agent;
 import org.springframework.ai.agent.checkpoint.CheckpointFeature;
 import org.springframework.ai.agent.checkpoint.FileCheckpointStore;
+import org.springframework.ai.agent.session.SessionFeature;
+import org.springframework.ai.session.DefaultSessionService;
+import org.springframework.ai.session.InMemorySessionRepository;
+import org.springframework.ai.session.SessionService;
 import org.springframework.ai.agent.graph.ModelGraphAgent;
 import org.springframework.ai.agent.graph.builtins.AgentNodes;
 import org.springframework.ai.agent.graph.builtins.ToolCallLoop;
@@ -20,10 +24,18 @@ import org.springframework.context.annotation.Configuration;
 public class AgentConfiguration {
 
     @Bean
+    SessionService demoSessionService() {
+        return DefaultSessionService.builder()
+                .sessionRepository(InMemorySessionRepository.builder().build())
+                .build();
+    }
+
+    @Bean
     Agent<String, DemoOutcome> enterpriseAgent(
             ChatModel chatModel,
             DemoTools demoTools,
             DemoOperationService operations,
+            SessionService sessionService,
             @Value("${demo.checkpoints.directory:./data/checkpoints}") String checkpointDirectory) {
 
         Node<String, String> toolLoop = AgentNodes.subgraph("toolLoop", ToolCallLoop.create());
@@ -58,6 +70,7 @@ public class AgentConfiguration {
                         + "to ground service information. Produce an explicit, cautious plan for human review. "
                         + "Never claim to have changed an external system.")
                 .tools(demoTools)
+                .enable(new SessionFeature(sessionService))
                 .enable(new CheckpointFeature(checkpointStore))
                 .build();
     }

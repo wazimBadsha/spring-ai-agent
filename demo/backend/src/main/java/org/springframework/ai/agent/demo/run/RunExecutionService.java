@@ -20,6 +20,7 @@ import org.springframework.ai.agent.AgentEvent;
 import org.springframework.ai.agent.AgentRun;
 import org.springframework.ai.agent.RunEvent;
 import org.springframework.ai.agent.RunIdentification;
+import org.springframework.ai.agent.tools.ToolEvent;
 import org.springframework.ai.agent.demo.ApprovalDecision;
 import org.springframework.ai.agent.demo.ApprovalRequest;
 import org.springframework.ai.agent.demo.ApprovalSubmission;
@@ -224,6 +225,15 @@ public class RunExecutionService implements AutoCloseable {
                         : text;
             }
         }
+        else if (event instanceof ToolEvent.ToolCallStartedEvent started) {
+            summary = "Tool started: " + safeToolName(started.name());
+        }
+        else if (event instanceof ToolEvent.ToolCallCompletedEvent completed) {
+            summary = "Tool completed: " + safeToolName(completed.name());
+        }
+        else if (event instanceof ToolEvent.ToolCallFailedEvent failed) {
+            summary = "Tool failed: " + safeToolName(failed.name());
+        }
         else if (event instanceof RunEvent.RunInterruptedEvent interrupted) {
             summary = "Agent requires human interaction";
             if (interrupted.payload() instanceof ApprovalRequest request) {
@@ -245,6 +255,13 @@ public class RunExecutionService implements AutoCloseable {
         }
         state.updatedAt = Instant.now();
         append(state, type, event.path(), summary);
+    }
+
+    private String safeToolName(String name) {
+        if (name == null) {
+            return "unknown";
+        }
+        return name.replaceAll("[^A-Za-z0-9_.-]", "").substring(0, Math.min(name.length(), 80));
     }
 
     private void append(MutableRun state, String type, String path, String summary) {
