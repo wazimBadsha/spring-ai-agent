@@ -22,6 +22,7 @@ public class RunEventJournal {
     public RunEventView append(String sessionId, String runId, String type, String path, String summary) {
         long sequence = this.sequences.computeIfAbsent(runId, ignored -> new AtomicLong()).incrementAndGet();
         RunEventView event = new RunEventView(
+                1,
                 UUID.randomUUID().toString(),
                 sessionId,
                 runId,

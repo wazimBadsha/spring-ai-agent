@@ -1,0 +1,44 @@
+name: Enterprise operations demo verification
+
+on:
+  push:
+    branches: [demo/enterprise-operations]
+    paths:
+      - "demo/**"
+      - ".github/workflows/demo-verify.yml"
+      - "pom.xml"
+      - "*/pom.xml"
+  pull_request:
+    paths:
+      - "demo/**"
+      - ".github/workflows/demo-verify.yml"
+      - "pom.xml"
+      - "*/pom.xml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+      - name: Build and install Spring AI Agent fork
+        run: ./mvnw -B -DskipTests install
+      - name: Test enterprise demo backend
+        run: mvn -B -f demo/backend/pom.xml test
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install frontend dependencies
+        working-directory: demo/frontend
+        run: npm install --no-audit --no-fund
+      - name: Build frontend
+        working-directory: demo/frontend
+        run: npm run build

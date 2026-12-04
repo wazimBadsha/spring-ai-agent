@@ -17,5 +17,7 @@ class RunEventJournalTests {
         assertThat(journal.findByRunId("run-a")).containsExactly(first, second);
         assertThat(second.sequence()).isGreaterThan(first.sequence());
         assertThat(first.eventId()).isNotBlank();
+        assertThat(first.schemaVersion()).isEqualTo(1);
+        assertThat(journal.findByRunIdAfter("run-a", first.sequence())).containsExactly(second);
     }
 }

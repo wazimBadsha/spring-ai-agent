@@ -1,79 +1,83 @@
 # Spring AI Agent — Enterprise Operations Demo
 
-This directory contains the applied enterprise demonstration of the Spring AI Agent framework in this repository.
-It is an application built on the framework, not a replacement for the framework and not a UI-only mock.
+This is the applied enterprise demonstration of the Spring AI Agent framework in this repository. It is a real application boundary, not a replacement for the framework and not a UI-only mock.
 
 ## Demonstration objective
 
-Show the framework operating as part of a realistic enterprise workflow: a user submits work, an agent plans and executes graph steps, invokes policy-controlled tools, pauses for a human decision when required, resumes from persisted state, and returns an evidence-backed result with an auditable execution history.
+Demonstrate the framework operating in an enterprise workflow: a user submits work, an agent executes it, emits typed lifecycle events, and returns an output with an inspectable run history. The full target extends this path with graph workflows, policy-controlled tools, human approvals, persisted checkpoints, sessions, knowledge retrieval, A2A and observability.
 
-The interface is an Operational Command Center with:
-- Agent conversation and task submission
-- A live, ordered execution timeline
-- Context for the active agent, skills, tools, knowledge and evidence
-- Explicit approval and rejection controls
-- Session and run history, outputs and artifacts
-- Operational health and trace details backed by real telemetry
+The Operational Command Center includes:
+- Agent task submission and conversation context
+- Execution status and an event timeline
+- Runtime context for agent configuration, integrations and knowledge
+- Run history and completed agent output
+- Responsive layout and a static-asset PWA shell
 
-## Framework facts verified in this fork
+## Verified framework contracts
 
-The integration is designed around APIs that exist in this repository, not hypothetical abstractions:
+- Agent supports synchronous result, asynchronous run, and resume operations.
+- AgentRun exposes mutually exclusive event, message, output and result views; its event stream is single-consumer and not replayable.
+- RunIdentification separates sessionId from runId.
+- RunEvent, AgentLifecycleEvent, NodeEvent, ToolEvent, model and conversation events expose execution progress at different levels.
+- Agent builders support listeners, hooks and interceptors with different execution semantics.
+- CheckpointFeature and SessionFeature provide framework-level persistence integration points.
+- Human interaction interrupts a run with a typed payload and can be resumed with the same run identification.
+- A2A client/server modules provide remote-agent interoperability.
 
-- `Agent<I, O>` supports synchronous `result`, asynchronous `run`, and `resumeRun` / `resumeResult` operations.
-- `AgentRun` exposes one consumable view at a time: events, messages, output or result. These views are mutually exclusive, and the event stream is not replayed.
-- `RunIdentification` separates the conversation `sessionId` from the individual `runId`; `forSession` creates a new run in an existing session.
-- `RunEvent`, `AgentLifecycleEvent`, `NodeEvent`, `ToolEvent`, model events and conversation events expose execution progress at different levels.
-- Agent builders support typed listeners, hooks and interceptors. Listener delivery is asynchronous; interceptors and hooks execute inline.
-- `CheckpointFeature` stores resumable state through `CheckpointStore`. The repository includes in-memory and file-backed stores.
-- `SessionFeature` persists the main conversation through Spring AI's `SessionService`.
-- Human interaction interrupts a run with a typed payload. An asynchronous run emits `RunInterruptedEvent`; the run can be resumed with the same run identification and the supplied answer.
-- The A2A client and server modules provide remote-agent interoperability.
+See [INTEGRATION_MATRIX.md](./INTEGRATION_MATRIX.md) for source-backed API mapping and constraints.
 
-See [INTEGRATION_MATRIX.md](./INTEGRATION_MATRIX.md) for the source-backed integration map and important constraints.
+## Application boundaries
 
-## Application architecture
+The demo is an independent Spring Boot build under backend and a React/TypeScript/Vite PWA under frontend. It is deliberately outside the root Maven reactor because framework modules must not acquire Spring Boot dependencies. Build/install the framework artifacts first, then build the demo backend against the exact fork snapshot version.
 
-Keep application code outside the framework modules. The demo is a separate application build so the framework's root build rule—which deliberately prevents Spring Boot dependencies from entering framework modules—remains intact.
+## Current implementation status
 
-Proposed application boundaries:
-- `backend`: Spring Boot API, identity integration, authorization, run orchestration and event delivery
-- `frontend`: React, TypeScript, Vite and installable PWA
-- `backend/persistence`: workspaces, run projections, approval decisions, audit records and event sequence
-- `backend/runtime`: Spring AI Agent adapters and configured agent definitions
-- `backend/knowledge`: document ingestion, access-filtered retrieval and citation provenance
+Implemented in the current branch:
+- A real ChatClientAgent configured from the Spring AI ChatClient
+- POST /api/runs and GET /api/runs/{runId}
+- Bounded asynchronous run consumption using AgentRun.events()
+- Safe event projection with stable event IDs, per-run sequence and schema version
+- SSE delivery and Last-Event-ID replay within the lifetime of the process
+- Completed text output and submitted input in the run snapshot
+- React operational workspace with run submission, SSE timeline, output, responsive context/execution panels
+- PWA manifest and static-asset service worker; API and actuator data are excluded from caching
 
-The root framework reactor is built and installed first; the independent demo application then resolves the exact fork artifacts at the repository revision. The application must not silently substitute a different released framework version.
+Not yet implemented or verified:
+- Authentication, workspace isolation and RBAC
+- Durable run/event/approval storage and cross-restart replay
+- Typed approval payload handling and authorized resume
+- Durable SessionFeature and CheckpointFeature configuration
+- Governed tools, skill catalog and side-effect idempotency
+- Knowledge ingestion, access-filtered retrieval and citation provenance
+- A2A workflow, trace export and production metrics
+- Production deployment and end-to-end verification
 
-## Runtime and security contracts
+## Security and correctness contracts
 
-1. The backend is authoritative for identity, workspace membership, permissions, tool policy, approval policy and run state.
-2. Model-provider credentials and tool secrets remain server-side.
-3. The adapter consumes the single `AgentRun.events()` stream on a managed virtual thread and publishes a sanitized, persisted application event stream.
-4. Application event envelopes include a stable event ID, run ID, monotonically increasing sequence, timestamp, type and schema version.
-5. Reconnect uses persisted event IDs and an authoritative run snapshot. It never starts a second agent execution.
-6. The raw framework event payloads can contain model or tool input/output. They must be classified, redacted and minimized before persistence or browser delivery.
-7. An approval is bound to the exact interrupted run, expected payload and authorized workspace actor. Decisions are idempotent and audited.
-8. Checkpoint resume is not assumed to mean “continue after the exact interrupted instruction”: the framework documents that the interrupted graph node or tool round may execute again. Side-effecting tools therefore need idempotency keys and policy checks.
-9. Checkpoint and session features are top-level agent features; the framework rejects installing their run hooks on nested subagents.
-10. Knowledge citations must resolve to stored documents and real page/section metadata. No synthetic citations or demo-only fabricated metrics.
-11. Static PWA assets may be cached; sensitive conversation, approval and run data are not cached by default.
-
-## Build strategy
-
-The root Maven project enforces that framework modules do not depend on Spring Boot. Do not add the application as a normal child of the root Maven parent. Keep its build independent and document the two-stage local/CI build once the application manifests are added.
+1. Backend authorization must govern identity, workspace membership, tool policy, approval policy and run ownership.
+2. Provider credentials and tool secrets remain server-side.
+3. The framework event stream is consumed once; the application owns replay and reconnection.
+4. Browser event envelopes contain only a schema version, event ID, run ID, per-run sequence, timestamp, type, safe path and summary.
+5. Current replay is in-process only; durable event storage is required before multi-instance or restart-safe deployment.
+6. Raw model and tool event payloads may contain sensitive data and are not forwarded.
+7. Approval decisions must bind to the exact interrupted run and typed payload, be authorized and idempotent.
+8. Checkpoint resume can re-execute an interrupted node/tool round; side-effecting tools need idempotency keys and policy checks.
+9. Knowledge citations must resolve to actual stored documents and page/section metadata.
+10. The service worker caches only the static application shell/assets and deliberately excludes API and actuator routes.
 
 ## Delivery gates
 
-- [ ] Application build is independent from framework module policy
-- [ ] Backend API and workspace authorization implemented
-- [ ] Real agent run and typed event projection connected
-- [ ] SSE replay/reconnect and run reconciliation tested
-- [ ] Human approval, idempotency and resume tested
-- [ ] Session and checkpoint persistence tested across process restart
-- [ ] Tool permissions, idempotency and secret redaction tested
-- [ ] Knowledge retrieval and source-level citations tested
-- [ ] A2A client/server path demonstrated
-- [ ] Frontend connected to real APIs, including empty/loading/running/approval/completed/failed states
-- [ ] Responsive PWA, accessibility, CI and deployment validated
+- [x] Independent application build boundary
+- [x] Real agent run and typed lifecycle event projection
+- [x] In-process SSE replay/reconnect contract
+- [ ] Build and automated test verification
+- [ ] Authentication and workspace authorization
+- [ ] Durable run/event storage and restart-safe replay
+- [ ] Human approval, idempotency and resume
+- [ ] Session and checkpoint persistence across restart
+- [ ] Tool permissions, side-effect controls and secret redaction
+- [ ] Knowledge retrieval and source-level citations
+- [ ] A2A client/server workflow
+- [ ] Observability export, accessibility audit and production deployment
 
-Until a gate has an implementation and automated verification, it must be reported as planned rather than complete.
+A checked item indicates implementation exists; it does not imply production readiness unless the relevant tests and deployment gates also pass.

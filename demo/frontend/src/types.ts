@@ -1,4 +1,5 @@
 export type RunEvent = {
+  schemaVersion: number;
   eventId: string;
   sessionId: string;
   runId: string;
