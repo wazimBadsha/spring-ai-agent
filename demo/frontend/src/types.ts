@@ -10,6 +10,18 @@ export type RunEvent = {
   summary: string;
 };
 
+export type ApprovalRequest = {
+  approvalId: string;
+  title: string;
+  description: string;
+};
+
+export type ApprovalSubmission = {
+  approvalId: string;
+  approved: boolean;
+  comment?: string;
+};
+
 export type RunSnapshot = {
   sessionId: string;
   runId: string;
@@ -19,6 +31,7 @@ export type RunSnapshot = {
   events: RunEvent[];
   input: string;
   output?: string;
+  approvalRequest?: ApprovalRequest;
   failureCode?: string;
 };
 

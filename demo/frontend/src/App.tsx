@@ -4,7 +4,7 @@ import {
   Command, FileText, Gauge, History, Layers3, LoaderCircle, PanelRight,
   Plus, Send, ShieldCheck, Sparkles, Wrench, XCircle
 } from "lucide-react";
-import type { RunEvent, RunSnapshot, StartRunResponse } from "./types";
+import type { ApprovalSubmission, RunEvent, RunSnapshot, StartRunResponse } from "./types";
 
 const navItems = [
   { label: "Agent workspace", icon: Command, active: true },
@@ -28,13 +28,16 @@ export default function App() {
   const [prompt, setPrompt] = useState("");
   const [activeRun, setActiveRun] = useState<RunSnapshot | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [approvalSubmitting, setApprovalSubmitting] = useState(false);
+  const [approvalComment, setApprovalComment] = useState("");
   const [error, setError] = useState("");
   const [history, setHistory] = useState<RunSnapshot[]>([]);
   const [rightPanelOpen, setRightPanelOpen] = useState(true);
 
   useEffect(() => {
     if (!activeRun || ["COMPLETED", "FAILED", "INTERRUPTED"].includes(activeRun.status)) return;
-    const stream = new EventSource(`/api/runs/${activeRun.runId}/events`);
+    const afterSequence = activeRun.events.at(-1)?.sequence ?? 0;
+    const stream = new EventSource(`/api/runs/${activeRun.runId}/events?afterSequence=${afterSequence}`);
     stream.onmessage = (message) => {
       try {
         const incoming = JSON.parse(message.data) as RunEvent;
@@ -97,6 +100,36 @@ export default function App() {
     }
   }
 
+  async function submitApproval(approved: boolean) {
+    if (!activeRun?.approvalRequest || approvalSubmitting) return;
+    setApprovalSubmitting(true);
+    setError("");
+    const submission: ApprovalSubmission = {
+      approvalId: activeRun.approvalRequest.approvalId,
+      approved,
+      comment: approvalComment.trim()
+    };
+    try {
+      const response = await fetch(`/api/runs/${activeRun.runId}/approval`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(submission)
+      });
+      if (!response.ok) {
+        const detail = await response.text();
+        throw new Error(detail || "Unable to submit approval");
+      }
+      setActiveRun((current) => current && current.runId === activeRun.runId
+        ? { ...current, status: "RUNNING" }
+        : current);
+      setApprovalComment("");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Approval submission failed");
+    } finally {
+      setApprovalSubmitting(false);
+    }
+  }
+
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -123,11 +156,21 @@ export default function App() {
 
             <div className="conversation-heading"><div><h2>Conversation</h2><span>{activeRun ? `Session ${activeRun.sessionId.slice(0, 8)}…` : "Start a new agent run"}</span></div><span className="live-label"><i /> LIVE WORKSPACE</span></div>
             <div className="conversation-body">
-              {!activeRun ? <div className="empty-state"><div className="empty-illustration"><Sparkles size={26} /></div><h3>What would you like the agent to do?</h3><p>Submit a task to start a real Spring AI Agent execution. The run timeline will appear here as events arrive.</p><div className="suggestions"><button onClick={() => setPrompt("Explain the architecture of this application and identify its main components.")}>Explore an application architecture <ArrowUpRight size={14} /></button><button onClick={() => setPrompt("Create a concise operational summary for a software delivery team.")}>Prepare an operational summary <ArrowUpRight size={14} /></button></div></div> : <div className="run-conversation"><div className="message user-message"><div className="message-avatar">You</div><div><span className="message-label">YOUR TASK</span><p>{activeRun.input}</p></div></div><div className="message agent-message"><div className="message-avatar"><Bot size={17} /></div><div><span className="message-label">AGENT EXECUTION</span><p>{activeRun.status === "COMPLETED" ? (activeRun.output || "The agent execution completed without a text output.") : activeRun.status === "FAILED" ? "The agent execution failed. Review the run status and backend logs for diagnostics." : activeRun.status === "INTERRUPTED" ? "The agent requested a human interaction. Approval and typed resume handling are the next integration stage." : "The agent is processing your request. Execution events are being collected from the framework stream."}</p><span className={`status-pill ${statusTone(activeRun.status)}`}>{activeRun.status}</span></div></div></div>}
+              {!activeRun ? <div className="empty-state"><div className="empty-illustration"><Sparkles size={26} /></div><h3>What would you like the agent to do?</h3><p>Submit a task to start a real Spring AI Agent execution. The run timeline will appear here as events arrive.</p><div className="suggestions"><button onClick={() => setPrompt("Explain the architecture of this application and identify its main components.")}>Explore an application architecture <ArrowUpRight size={14} /></button><button onClick={() => setPrompt("Create a concise operational summary for a software delivery team.")}>Prepare an operational summary <ArrowUpRight size={14} /></button></div></div> : <div className="run-conversation"><div className="message user-message"><div className="message-avatar">You</div><div><span className="message-label">YOUR TASK</span><p>{activeRun.input}</p></div></div><div className="message agent-message"><div className="message-avatar"><Bot size={17} /></div><div><span className="message-label">AGENT EXECUTION</span><p>{activeRun.status === "COMPLETED" ? (activeRun.output || "The agent execution completed without a text output.") : activeRun.status === "FAILED" ? "The agent execution failed. Review the run status and backend logs for diagnostics." : activeRun.status === "INTERRUPTED" ? "The agent has paused and is waiting for your approval decision." : "The agent is processing your request. Execution events are being collected from the framework stream."}</p><span className={`status-pill ${statusTone(activeRun.status)}`}>{activeRun.status}</span></div></div>
+                {activeRun.status === "INTERRUPTED" && activeRun.approvalRequest && <div className="approval-card">
+                  <div className="approval-heading"><ShieldCheck size={17} /><div><strong>{activeRun.approvalRequest.title}</strong><span>Human decision required before the workflow continues</span></div></div>
+                  <p>{activeRun.approvalRequest.description}</p>
+                  <textarea value={approvalComment} onChange={(event) => setApprovalComment(event.target.value)} placeholder="Optional approval or rejection comment…" rows={2} />
+                  <div className="approval-actions">
+                    <button type="button" className="reject-button" disabled={approvalSubmitting} onClick={() => void submitApproval(false)}>Reject</button>
+                    <button type="button" className="approve-button" disabled={approvalSubmitting} onClick={() => void submitApproval(true)}>{approvalSubmitting ? <LoaderCircle className="spin" size={14} /> : <ShieldCheck size={14} />} Approve & resume</button>
+                  </div>
+                </div>}
+              </div>}
               {error && <div className="error-banner"><XCircle size={16} />{error}</div>}
             </div>
             <form className="composer" onSubmit={submitRun}><textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Describe the task you want the agent to perform…" rows={2} /><div className="composer-footer"><span><ShieldCheck size={14} /> Runs are executed by the configured backend agent</span><button type="submit" disabled={!prompt.trim() || submitting}>{submitting ? <LoaderCircle className="spin" size={16} /> : <Send size={16} />} Run agent</button></div></form>
-            <div className="composer-note">The current vertical slice exposes real run events and status. Approval, knowledge, skills and durable storage are being integrated in subsequent stages.</div>
+            <div className="composer-note">Live agent runs, typed approval and checkpoint resume are connected. Authentication, durable run history, knowledge retrieval and production integrations remain future stages.</div>
           </section>
 
           <aside className="execution-column">
@@ -138,7 +181,7 @@ export default function App() {
             <div className="insight-card"><div className="insight-icon"><Gauge size={17} /></div><div><strong>Execution observability</strong><p>Event sequence and run status are projected from the backend. Detailed traces and metrics will be connected in the observability stage.</p></div></div>
           </aside>
 
-          {rightPanelOpen && <aside className="context-column"><div className="panel-title"><div><h2>Context</h2><span>Runtime environment</span></div><button className="subtle-icon" aria-label="Close context panel" onClick={() => setRightPanelOpen(false)}><XCircle size={16} /></button></div><section className="context-section"><div className="context-heading"><Layers3 size={16} /><strong>Agent configuration</strong></div><div className="context-row"><span>Agent type</span><strong>ChatClientAgent</strong></div><div className="context-row"><span>Execution API</span><strong>Agent.run()</strong></div><div className="context-row"><span>Event source</span><strong>AgentRun.events()</strong></div></section><section className="context-section"><div className="context-heading"><Wrench size={16} /><strong>Integrations</strong></div><div className="integration-empty">No tools registered in this initial vertical slice.</div></section><section className="context-section"><div className="context-heading"><FileText size={16} /><strong>Knowledge sources</strong></div><div className="integration-empty">Knowledge ingestion and retrieval are not connected yet.</div></section><section className="context-section"><div className="context-heading"><History size={16} /><strong>Recent runs</strong></div>{history.length ? history.map((run) => <button className="history-item" key={run.runId} onClick={() => setActiveRun(run)}><span className={`history-dot ${statusTone(run.status)}`} /><span>{run.runId.slice(0, 10)}</span><strong>{run.status}</strong></button>) : <div className="integration-empty">Completed and active runs will be listed here.</div>}</section><div className="security-note"><ShieldCheck size={16} /><span>Raw model and tool payloads are not exposed in the browser event projection.</span></div></aside>}
+          {rightPanelOpen && <aside className="context-column"><div className="panel-title"><div><h2>Context</h2><span>Runtime environment</span></div><button className="subtle-icon" aria-label="Close context panel" onClick={() => setRightPanelOpen(false)}><XCircle size={16} /></button></div><section className="context-section"><div className="context-heading"><Layers3 size={16} /><strong>Agent configuration</strong></div><div className="context-row"><span>Agent type</span><strong>ModelGraphAgent</strong></div><div className="context-row"><span>Execution API</span><strong>Agent.run()</strong></div><div className="context-row"><span>Event source</span><strong>AgentRun.events()</strong></div></section><section className="context-section"><div className="context-heading"><Wrench size={16} /><strong>Integrations</strong></div><div className="context-row"><span>Tool</span><strong>lookupServiceStatus</strong></div><div className="integration-empty">Read-only sample registry; no live production health checks.</div></section><section className="context-section"><div className="context-heading"><FileText size={16} /><strong>Knowledge sources</strong></div><div className="integration-empty">Knowledge ingestion and retrieval are not connected yet.</div></section><section className="context-section"><div className="context-heading"><History size={16} /><strong>Recent runs</strong></div>{history.length ? history.map((run) => <button className="history-item" key={run.runId} onClick={() => setActiveRun(run)}><span className={`history-dot ${statusTone(run.status)}`} /><span>{run.runId.slice(0, 10)}</span><strong>{run.status}</strong></button>) : <div className="integration-empty">Completed and active runs will be listed here.</div>}</section><div className="security-note"><ShieldCheck size={16} /><span>Raw model and tool payloads are not exposed in the browser event projection.</span></div></aside>}
         </div>
       </main>
     </div>
