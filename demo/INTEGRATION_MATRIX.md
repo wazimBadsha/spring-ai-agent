@@ -33,4 +33,4 @@ This matrix is based on source and integration tests in this fork. It distinguis
 
 ## Integration status
 
-This document records verified framework contracts and the application design. It does not claim that the backend, frontend, persistence, SSE bridge, knowledge pipeline or end-to-end enterprise workflow has already been implemented.
+The demo now contains a real ModelGraphAgent execution path, a read-only sample tool, typed human interruption/approval, FileCheckpointStore-backed graph checkpoints, resume through Agent.resumeRun, an in-process event journal and SSE replay, and a connected React workspace. The run registry, event journal and pending approval projection remain process-local; authentication, durable application persistence, knowledge retrieval, A2A integration and production observability are still outstanding. CI has been added but has not yet run in this environment.
