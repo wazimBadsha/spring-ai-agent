@@ -81,13 +81,19 @@ public class RunExecutionService implements AutoCloseable {
 
     private void project(AgentEvent event, MutableRun state) {
         String type = event.getClass().getSimpleName();
-        String summary = switch (event) {
-            case RunEvent.RunStartedEvent ignored -> "Agent run started";
-            case RunEvent.RunCompletedEvent ignored -> "Agent run completed";
-            case RunEvent.RunInterruptedEvent ignored -> "Agent requires human interaction";
-            case RunEvent.RunFailedEvent ignored -> "Agent run failed";
-            default -> "Agent execution event";
-        };
+        String summary = "Agent execution event";
+        if (event instanceof RunEvent.RunStartedEvent) {
+            summary = "Agent run started";
+        }
+        else if (event instanceof RunEvent.RunCompletedEvent) {
+            summary = "Agent run completed";
+        }
+        else if (event instanceof RunEvent.RunInterruptedEvent) {
+            summary = "Agent requires human interaction";
+        }
+        else if (event instanceof RunEvent.RunFailedEvent) {
+            summary = "Agent run failed";
+        }
         append(state, type, event.path(), summary);
         if (event instanceof RunEvent.RunInterruptedEvent) {
             state.status = "INTERRUPTED";
