@@ -9,43 +9,46 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
-import java.util.concurrent.atomic.AtomicLong;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 import io.spring.streamsource.Source;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.ai.agent.Agent;
 import org.springframework.ai.agent.AgentEvent;
 import org.springframework.ai.agent.AgentRun;
 import org.springframework.ai.agent.RunEvent;
 import org.springframework.ai.agent.RunIdentification;
+import org.springframework.ai.agent.demo.ApprovalDecision;
+import org.springframework.ai.agent.demo.ApprovalRequest;
+import org.springframework.ai.agent.demo.ApprovalSubmission;
+import org.springframework.ai.agent.demo.DemoOutcome;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
-import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import org.springframework.util.StringUtils;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 /**
- * Bridges the framework's single-consumer AgentRun event stream into a safe,
- * application-owned event journal. Raw model and tool payloads are deliberately
- * not serialized or sent to browsers.
+ * Bridges the framework's single-consumer AgentRun stream into a safe application
+ * journal. Raw model and tool payloads are never forwarded to the browser.
  *
- * <p>The registry and journal are process-local scaffolding. Replace them with
- * transactional persistence before enabling multiple application instances.
+ * <p>The run registry, approval metadata and event journal are process-local.
+ * Checkpoints survive process restart, but this application projection does not yet.
  */
 @Service
 public class RunExecutionService implements AutoCloseable {
 
     private static final int MAX_OUTPUT_LENGTH = 20_000;
 
-    private final Agent<String, String> agent;
+    private final Agent<String, DemoOutcome> agent;
     private final RunEventJournal journal;
     private final ExecutorService consumers;
     private final ScheduledExecutorService eventStreams = java.util.concurrent.Executors.newScheduledThreadPool(2);
     private final Map<String, MutableRun> runs = new ConcurrentHashMap<>();
 
     public RunExecutionService(
-            Agent<String, String> agent,
+            Agent<String, DemoOutcome> agent,
             RunEventJournal journal,
             @Value("${demo.execution.max-concurrent-runs:8}") int maxConcurrentRuns) {
         this.agent = agent;
@@ -66,17 +69,58 @@ public class RunExecutionService implements AutoCloseable {
                 ? request.sessionId().trim()
                 : RunIdentification.random().sessionId();
         RunIdentification identification = RunIdentification.forSession(sessionId);
-        MutableRun state = new MutableRun(sessionId, identification.runId(), input, Instant.now());
+        MutableRun state = new MutableRun(sessionId, identification, input, Instant.now());
         this.runs.put(identification.runId(), state);
         append(state, "run.accepted", "", "Agent run accepted");
         try {
-            this.consumers.execute(() -> consume(input, identification, state));
+            this.consumers.execute(() -> consume(state, null));
         }
         catch (RejectedExecutionException exception) {
             this.runs.remove(identification.runId(), state);
             throw new RunCapacityExceededException();
         }
         return new StartRunResponse(sessionId, identification.runId(), state.status, input);
+    }
+
+    public StartRunResponse approve(String runId, ApprovalSubmission submission) {
+        MutableRun state = this.runs.get(runId);
+        if (state == null) {
+            throw new RunNotFoundException(runId);
+        }
+        synchronized (state) {
+            if (state.approvalDecision != null) {
+                if (sameDecision(state.approvalDecision, submission)) {
+                    return new StartRunResponse(state.sessionId, state.runId, state.status, state.input);
+                }
+                throw new ApprovalConflictException("A different decision has already been submitted");
+            }
+            if (!"INTERRUPTED".equals(state.status) || state.approvalRequest == null) {
+                throw new ApprovalConflictException("This run is not waiting for an approval");
+            }
+            if (!state.approvalRequest.approvalId().equals(submission.approvalId())) {
+                throw new ApprovalConflictException("Approval ID does not match the pending request");
+            }
+            ApprovalDecision decision = new ApprovalDecision(
+                    submission.approvalId(),
+                    submission.approved(),
+                    submission.comment(),
+                    state.approvalRequest.description());
+            state.approvalDecision = decision;
+            state.status = "RUNNING";
+            state.updatedAt = Instant.now();
+            append(state, "approval.submitted", "approval", "Human approval decision received");
+            try {
+                this.consumers.execute(() -> consume(state, decision));
+            }
+            catch (RejectedExecutionException exception) {
+                state.approvalDecision = null;
+                state.status = "INTERRUPTED";
+                state.updatedAt = Instant.now();
+                append(state, "approval.deferred", "approval", "Execution capacity is full; approval remains pending");
+                throw new RunCapacityExceededException();
+            }
+            return new StartRunResponse(state.sessionId, state.runId, state.status, state.input);
+        }
     }
 
     public RunSnapshot get(String runId) {
@@ -127,15 +171,24 @@ public class RunExecutionService implements AutoCloseable {
         return emitter;
     }
 
+    private boolean sameDecision(ApprovalDecision existing, ApprovalSubmission submitted) {
+        return existing.approvalId().equals(submitted.approvalId())
+                && existing.approved() == submitted.approved()
+                && java.util.Objects.equals(existing.comment(), submitted.comment());
+    }
+
     private boolean isTerminal(String status) {
         return "COMPLETED".equals(status) || "FAILED".equals(status) || "INTERRUPTED".equals(status);
     }
 
-    private void consume(String input, RunIdentification identification, MutableRun state) {
+    private void consume(MutableRun state, ApprovalDecision decision) {
         state.status = "RUNNING";
         state.updatedAt = Instant.now();
-        append(state, "run.started", "", "Agent execution started");
-        try (AgentRun<String> run = this.agent.run(input, identification)) {
+        append(state, decision == null ? "run.started" : "run.resumed", "",
+                decision == null ? "Agent execution started" : "Agent execution resumed");
+        try (AgentRun<DemoOutcome> run = decision == null
+                ? this.agent.run(state.input, state.identification)
+                : this.agent.resumeRun(state.identification, decision)) {
             Source<AgentEvent> events = run.events();
             while (events.receiveNext()) {
                 project(events.next(), state);
@@ -171,8 +224,11 @@ public class RunExecutionService implements AutoCloseable {
                         : text;
             }
         }
-        else if (event instanceof RunEvent.RunInterruptedEvent) {
+        else if (event instanceof RunEvent.RunInterruptedEvent interrupted) {
             summary = "Agent requires human interaction";
+            if (interrupted.payload() instanceof ApprovalRequest request) {
+                state.approvalRequest = request;
+            }
         }
         else if (event instanceof RunEvent.RunFailedEvent failed) {
             summary = "Agent run failed";
@@ -198,7 +254,8 @@ public class RunExecutionService implements AutoCloseable {
     private RunSnapshot snapshot(MutableRun state) {
         List<RunEventView> events = this.journal.findByRunId(state.runId);
         return new RunSnapshot(state.sessionId, state.runId, state.status,
-                state.startedAt, state.updatedAt, events, state.input, state.output, state.failureCode);
+                state.startedAt, state.updatedAt, events, state.input, state.output,
+                state.approvalRequest, state.failureCode);
     }
 
     @Override
@@ -209,17 +266,21 @@ public class RunExecutionService implements AutoCloseable {
 
     private static final class MutableRun {
         private final String sessionId;
+        private final RunIdentification identification;
         private final String runId;
         private final String input;
         private final Instant startedAt;
         private volatile Instant updatedAt;
         private volatile String status = "ACCEPTED";
         private volatile String output;
+        private volatile ApprovalRequest approvalRequest;
+        private volatile ApprovalDecision approvalDecision;
         private volatile String failureCode;
 
-        private MutableRun(String sessionId, String runId, String input, Instant startedAt) {
+        private MutableRun(String sessionId, RunIdentification identification, String input, Instant startedAt) {
             this.sessionId = sessionId;
-            this.runId = runId;
+            this.identification = identification;
+            this.runId = identification.runId();
             this.input = input;
             this.startedAt = startedAt;
             this.updatedAt = startedAt;

@@ -3,6 +3,8 @@ package org.springframework.ai.agent.demo.run;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.ai.agent.demo.ApprovalSubmission;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -35,11 +37,30 @@ public class RunController {
         }
     }
 
+    @PostMapping("/{runId}/approval")
+    public StartRunResponse approve(
+            @PathVariable String runId,
+            @Valid @RequestBody ApprovalSubmission submission) {
+        try {
+            return this.runs.approve(runId, submission);
+        }
+        catch (RunNotFoundException exception) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Run not found");
+        }
+        catch (ApprovalConflictException exception) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, exception.getMessage());
+        }
+        catch (RunCapacityExceededException exception) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "Agent execution capacity is currently full");
+        }
+    }
+
     @GetMapping(value = "/{runId}/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter events(
             @PathVariable String runId,
-            @RequestHeader(name = "Last-Event-ID", required = false) String lastEventId) {
-        long afterSequence = 0;
+            @RequestHeader(name = "Last-Event-ID", required = false) String lastEventId,
+            @RequestParam(name = "afterSequence", defaultValue = "0") long afterSequence) {
         if (lastEventId != null && !lastEventId.isBlank()) {
             try {
                 afterSequence = Long.parseLong(lastEventId);
