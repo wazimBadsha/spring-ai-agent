@@ -16,6 +16,10 @@ on:
       - "*/pom.xml"
   workflow_dispatch:
 
+concurrency:
+  group: demo-verify-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
