@@ -11,7 +11,6 @@ import org.springframework.ai.agent.AgentEvent;
 import org.springframework.ai.agent.AgentRun;
 import org.springframework.ai.agent.RunEvent.RunCompletedEvent;
 import org.springframework.ai.agent.RunEvent.RunInterruptedEvent;
-import org.springframework.ai.agent.RunIdentification;
 import org.springframework.ai.agent.test.ScriptedChatModel;
 
 import static org.assertj.core.api.Assertions.assertThat;
